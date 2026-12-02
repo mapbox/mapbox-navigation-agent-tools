@@ -3,7 +3,7 @@
 This folder is the Android project for the Mapbox AI Voice Navigation Sample App. It has two modules:
 
 - **`toolkit`** is the Mapbox AI Voice Navigation Sample SDK, the library you add to your app. It contains the tools and the code that connects them to an agent.
-- **`app`** is the sample app. It shows how to use the SDK with the Navigation SDK UX Framework and OpenAI's GPT-Live.
+- **`app`** is the sample app. It shows how to use the SDK with the Navigation SDK and OpenAI's GPT-Live.
 
 ## Install a pre-built APK
 
@@ -30,7 +30,7 @@ Before you build the app, add the following credentials.
 
 ### Mapbox credentials
 
-To create the two Mapbox tokens, follow [Configure credentials](https://docs.mapbox.com/android/navigation/ux/guides/install/#configure-credentials) in the Navigation SDK UX Framework installation guide. Then add `MAPBOX_ACCESS_TOKEN` to `local.properties` in this folder, and add `MAPBOX_DOWNLOADS_TOKEN` to `~/.gradle/gradle.properties`, an environment variable, or `local.properties`.
+To create the two Mapbox tokens, follow [Configure credentials](https://docs.mapbox.com/android/navigation/guides/get-started/install/#configure-credentials) in the Navigation SDK installation guide. Then add `MAPBOX_ACCESS_TOKEN` to `local.properties` in this folder, and add `MAPBOX_DOWNLOADS_TOKEN` to `~/.gradle/gradle.properties`, an environment variable, or `local.properties`.
 
 The assistant's feedback tool also needs the `user-feedback:write` scope on `MAPBOX_ACCESS_TOKEN`. Without it, sending feedback fails with a 403 error. To add the scope, edit your token, or create a new one, on the [Access tokens](https://account.mapbox.com/access-tokens/) page. A token set in `local.properties` takes priority over one entered in Settings, so after changing it there, rebuild the app.
 
@@ -66,11 +66,11 @@ MAPBOX_DOWNLOADS_TOKEN=sk.your_secret_token
 3. Tap **Start**. When the button shows **Listening**, talk to the assistant, for example "Find a coffee shop nearby."
 4. Tap the button again to end the session, or say you're done.
 
-Each time the assistant calls a tool, the app shows its name at the top of the screen, so you can see which tool a reply is based on.
+Each time the assistant calls a tool, the app shows its name at the bottom of the screen, so you can see which tool a reply is based on. During guidance, the map shows the next turn at the top, and the time and distance left with an **End** button at the bottom. Turn instructions are spoken with Mapbox voice.
 
 ### Try it away from the road
 
-To test without driving, open the UX Framework's settings in the app and turn on location simulation.
+The location is simulated by default, as in the iOS sample. It starts at the Ferry Building in San Francisco, and during guidance it drives along the route. To use your device's location instead, turn off **Simulated location** in the app's **Settings** screen.
 
 ## Tools
 
@@ -90,7 +90,7 @@ The sample app also adds three tools of its own. See [Add your own tools](#add-y
 flowchart LR
     User((Driver))
     subgraph Device["Android app"]
-        UI["DashNavigationFragment<br/>(UX Framework map)"]
+        UI["NavigationMap<br/>(Mapbox map)"]
         Actions["NavigationActions<br/>(tools)"]
         Director["LiveDirector<br/>(agent loop)"]
     end
@@ -106,8 +106,8 @@ flowchart LR
 
 The main pieces are:
 
-- **UX Framework map:** your app shows the Navigation SDK UX Framework's `DashNavigationFragment`, which provides the map, routing, and turn-by-turn guidance.
-- **`NavigationActions`:** create one per app. It creates the SDK's tools, and keeps track of the state they share, such as the user's location, the active route, and the search results on the map. Call `attach()` with the `DashNavigationFragment` so the tools act on its map. The SDK also draws their results on it: search pins, the destination pin, and route previews.
+- **Map:** your app shows a Mapbox map (the Maps SDK's Compose `MapboxMap`), and runs routing and turn-by-turn guidance with Navigation SDK core, as the iOS sample does.
+- **`NavigationActions`:** create one per app. It creates the SDK's tools, and keeps track of the state they share, such as the user's location, the active route, and the search results on the map. The tools come from the Mapbox Navigation Agent's `agent` artifact, and run on Navigation SDK core through the `AndroidNavSdkService` in its `ui-agent` artifact. Hand it your map with `attachMap()`, and call `MapContent()` inside the map's content to draw the tools' results: the route, the destination pin, search pins, and the user's location. Call `startTripSession()` once the app has location permission.
 - **`LiveDirector`:** the agent loop for a GPT-Live session. Create it with `NavigationActions.liveDirector()`, passing the tools the agent can use. It advertises them to the model, runs the tool calls the model makes, and returns the results. It also sends the model context updates whenever the shared state changes, so the model knows where the user is and what's on the map without calling a tool.
 - **Live session client:** the sample app's own code (`LiveSessionClient`) opens the connection to OpenAI, streams audio, and passes every server event to `LiveDirector`. The SDK leaves the connection to your app.
 
@@ -120,20 +120,26 @@ For example, when a driver asks for a coffee shop nearby:
 
 ## Add the SDK to your app
 
-Your app needs the Mapbox Navigation SDK, because the tools act on its map. The `toolkit` SDK isn't published as a Maven artifact yet. To use it in your own app:
+Your app needs Navigation SDK core, because the tools run on it, and the Maps SDK's Compose extension for the map. The `toolkit` SDK isn't published as a Maven artifact yet. To use it in your own app:
 
 1. Copy the `toolkit` folder into your project, and add it in `settings.gradle.kts` with `include(":toolkit")`. Its build file reads library versions from a version catalog, so also copy the entries it uses from [`libs.versions.toml`](gradle/libs.versions.toml).
-2. Add the Mapbox releases and snapshots Maven repositories with your `MAPBOX_DOWNLOADS_TOKEN`, as the sample's [`settings.gradle.kts`](settings.gradle.kts) does. The toolkit's `agent` dependency is only in the snapshots repository.
+2. Add the Mapbox releases and snapshots Maven repositories with your `MAPBOX_DOWNLOADS_TOKEN`, as the sample's [`settings.gradle.kts`](settings.gradle.kts) does. The toolkit's `agent` and `ui-agent` dependencies are only in the snapshots repository.
 3. Add `implementation(project(":toolkit"))` to your app module's dependencies.
 
 Then connect it to your map and your live session. The sample app does this in `ToolkitApplication`, `MainScreen`, and `MainViewModel`:
 
 ```kotlin
-// Once per app.
-val navigationActions = NavigationActions(applicationContext)
+// Once per app, after setting MapboxOptions.accessToken and calling MapboxNavigationApp.setup().
+val navigationActions = NavigationActions(applicationContext, simulateLocation = true)
 
-// While your DashNavigationFragment is on screen, so the tools act on its map.
-lifecycleScope.launch { navigationActions.attach(navigationFragment) }
+// Once the app has location permission.
+navigationActions.startTripSession()
+
+// The map the tools act on, and the results they draw on it.
+MapboxMap {
+    with(navigationActions) { MapContent() }
+    MapEffect(Unit) { mapView -> navigationActions.attachMap(mapView.mapboxMap) }
+}
 
 // The tools the assistant can use.
 val director = navigationActions.liveDirector(navigationActions.actions)

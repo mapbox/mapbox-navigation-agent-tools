@@ -17,8 +17,10 @@
     <string name="settings_save_api_key">Save key</string>
     <string name="settings_show_api_key">Show API key</string>
     <string name="settings_hide_api_key">Hide API key</string>
-    <string name="settings_location_heading">Location mode</string>
-    <string name="settings_location_body">Open the map settings menu to switch between simulated location and live GPS.</string>
+    <string name="settings_location_heading">Simulated location</string>
+    <string name="settings_location_body">Start at the Ferry Building in San Francisco and drive along each route during guidance, so you can try the assistant away from the road. Turn it off to use your device\'s location.</string>
+    <string name="guidance_minutes_remaining">%1$d min</string>
+    <string name="guidance_end">End</string>
     <string name="settings_version_heading">Version %1$s</string>
     <string name="settings_content_description">Settings</string>
 

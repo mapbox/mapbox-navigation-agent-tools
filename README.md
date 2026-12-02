@@ -109,10 +109,10 @@ The samples also offer tools from the Mapbox MCP server: the iOS sample offers a
 | Trip info    | `nav_sdk_get_user_location`       | Android      | Returns the user's current location.                                                  |
 | Map          | `nav_sdk_add_map_markers`         | Android      | Adds pins to the map, with icons that match each place's category.                    |
 | Map          | `nav_sdk_clear_map_markers`       | Android      | Removes some or all of the pins on the map.                                           |
-| Map          | `nav_sdk_zoom_in`                 | Android      | Zooms the map in by one step.                                                         |
-| Map          | `nav_sdk_zoom_out`                | Android      | Zooms the map out by one step.                                                        |
-| Map          | `nav_sdk_recenter_camera`         | Android      | Recenters the map on the user's location.                                             |
-| Map          | `nav_sdk_route_overview_camera`   | Android      | Shows the whole route on the map.                                                     |
+| Map          | `nav_sdk_zoom_in`                 | Android, iOS | Zooms the map in by one step.                                                         |
+| Map          | `nav_sdk_zoom_out`                | Android, iOS | Zooms the map out by one step.                                                        |
+| Map          | `nav_sdk_recenter_camera`         | Android, iOS | Recenters the map on the user's location.                                             |
+| Map          | `nav_sdk_route_overview_camera`   | Android, iOS | Shows the whole route on the map.                                                     |
 | Map          | `nav_sdk_show_destination`        | Android      | Shows only the destination on the map.                                                |
 | Map          | `nav_sdk_show_route_alternatives` | Android      | Shows the route and its alternatives on the map so the user can compare them.         |
 | Saved places | `get_home_address`                | Android      | Returns the user's saved home address.                                                |

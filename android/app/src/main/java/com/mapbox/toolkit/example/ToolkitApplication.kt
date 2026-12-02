@@ -1,13 +1,11 @@
 package com.mapbox.toolkit.example
 
 import android.app.Application
-import com.mapbox.dash.sdk.Dash
-import com.mapbox.dash.sdk.config.api.MapIncidentsVisibility
-import com.mapbox.dash.sdk.config.api.MapTrafficVisibility
-import com.mapbox.dash.sdk.config.api.debugSettings
-import com.mapbox.dash.sdk.config.api.mapStyle
-import com.mapbox.dash.sdk.config.api.ui
+import com.mapbox.common.MapboxOptions
+import com.mapbox.navigation.base.options.NavigationOptions
+import com.mapbox.navigation.core.lifecycle.MapboxNavigationApp
 import com.mapbox.toolkit.example.settings.FirstLaunchStore
+import com.mapbox.toolkit.example.settings.LocationSimulationStore
 import com.mapbox.toolkit.example.settings.MapboxAccessTokenStore
 import com.mapbox.toolkit.example.settings.OpenAiApiKeyStore
 import com.mapbox.toolkit.example.settings.resolveMapboxAccessToken
@@ -20,42 +18,36 @@ class ToolkitApplication : Application() {
 
   val firstLaunchStore by lazy { FirstLaunchStore(this) }
 
-  private val dashLock = Any()
+  val locationSimulationStore by lazy { LocationSimulationStore(this) }
+
+  private val navigationLock = Any()
 
   @Volatile
-  private var dashInitialized = false
+  private var navigationInitialized = false
 
-  /** Navigation SDK actions; only valid after [ensureDashInitialized] succeeds. */
+  /**
+   * Navigation SDK actions; only valid after [ensureNavigationInitialized] succeeds and the stored location mode is
+   * read, so the first trip session starts in that mode.
+   */
   val navigationActions: NavigationActions by lazy {
-    check(dashInitialized) { "Call ensureDashInitialized before using navigationActions" }
-    NavigationActions(this)
+    check(navigationInitialized) { "Call ensureNavigationInitialized before using navigationActions" }
+    val simulate = checkNotNull(locationSimulationStore.simulate.value) { "The location mode isn't read yet" }
+    NavigationActions(this, simulateLocation = simulate)
   }
 
-  fun isDashInitialized(): Boolean = dashInitialized
+  fun isNavigationInitialized(): Boolean = navigationInitialized
 
-  /** Initializes Dash once a non-blank Mapbox access token is available. */
-  fun ensureDashInitialized(accessToken: String): Boolean {
+  /** Sets up the Navigation SDK once a non-blank Mapbox access token is available. */
+  fun ensureNavigationInitialized(accessToken: String): Boolean {
     if (accessToken.isBlank()) return false
-    if (dashInitialized) return true
-    synchronized(dashLock) {
-      if (dashInitialized) return true
-      Dash.init(context = this, accessToken = accessToken) {
-        // Adds a location simulation option to the UX Framework's settings, for trying the assistant away from the road.
-        debugSettings {
-          showSimulateLocationOption = true
-        }
-        ui {
-          mapTrafficVisibility = MapTrafficVisibility.NEVER
-          mapIncidentsVisibility = MapIncidentsVisibility.NEVER
-        }
-        mapStyle {
-          dayStyleUri = "mapbox://styles/mapbox/navigation-day-v1"
-          nightStyleUri = "mapbox://styles/mapbox/navigation-night-v1"
-          satelliteStyleUri = "mapbox://styles/mapbox/standard-satellite"
-          map3dStyleUri = "mapbox://styles/mapbox/standard"
-        }
-      }
-      dashInitialized = true
+    if (navigationInitialized) return true
+    synchronized(navigationLock) {
+      if (navigationInitialized) return true
+      // The map, the Navigation SDK, and the Search SDK all read the token from here.
+      MapboxOptions.accessToken = accessToken
+      // The main screen attaches its activity, so navigation runs while the activity is created.
+      MapboxNavigationApp.setup(NavigationOptions.Builder(this).build())
+      navigationInitialized = true
       return true
     }
   }

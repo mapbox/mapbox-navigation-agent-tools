@@ -40,9 +40,14 @@ kotlin {
 }
 
 dependencies {
-    // Mapbox Navigation SDK UX Framework
-    api(libs.mapbox.navigation.ux)
+    // Mapbox Navigation Agent: the navigation actions, and the Android service that runs them on Navigation SDK core
     api(libs.mapbox.navigation.agent)
+    api(libs.mapbox.navigation.agent.ui)
+    // Navigation SDK core's map helpers (location puck provider) and spoken guidance
+    api(libs.mapbox.navigation.ui.maps)
+    api(libs.mapbox.navigation.voice)
+    // Search and place details for the search actions
+    implementation(libs.mapbox.search)
 
     implementation(platform(libs.androidx.compose.bom))
     implementation(libs.androidx.compose.material3)

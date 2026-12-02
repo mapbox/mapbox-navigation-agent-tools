@@ -23,8 +23,9 @@ kermit = "2.1.0"
 koog = "1.2.0"
 kotlin = "2.3.20"
 ktor = "3.6.0"
-mapboxNavigation = "1.29.1"
-mapboxNavigationAgent = "0.1.1-SNAPSHOT"
+mapboxNavigationCore = "3.29.1"
+mapboxSearch = "2.29.1"
+mapboxNavigationAgent = "0.1.13-SNAPSHOT"
 mcpKotlinSdk = "0.11.1"
 slf4j = "2.0.18"
 kotlinxSerialization = "1.11.0"
@@ -61,7 +62,9 @@ kotlinx-datetime = { module = "org.jetbrains.kotlinx:kotlinx-datetime", version.
 kotlinx-serialization-json = { module = "org.jetbrains.kotlinx:kotlinx-serialization-json", version.ref = "kotlinxSerialization" }
 mapbox-navigation-agent = { module = "com.mapbox.navigationcore:agent", version.ref = "mapboxNavigationAgent" }
 mapbox-navigation-agent-ui = { module = "com.mapbox.navigationcore:ui-agent", version.ref = "mapboxNavigationAgent" }
-mapbox-navigation-ux = { module = "com.mapbox.navigationux:android", version.ref = "mapboxNavigation" }
+mapbox-navigation-ui-maps = { module = "com.mapbox.navigationcore:ui-maps-ndk27", version.ref = "mapboxNavigationCore" }
+mapbox-search = { module = "com.mapbox.search:mapbox-search-android-ndk27", version.ref = "mapboxSearch" }
+mapbox-navigation-voice = { module = "com.mapbox.navigationcore:voice-ndk27", version.ref = "mapboxNavigationCore" }
 kermit = { module = "co.touchlab:kermit", version.ref = "kermit" }
 mcp-kotlin-sdk-client = { module = "io.modelcontextprotocol:kotlin-sdk-client", version.ref = "mcpKotlinSdk" }
 slf4j-nop = { module = "org.slf4j:slf4j-nop", version.ref = "slf4j" }

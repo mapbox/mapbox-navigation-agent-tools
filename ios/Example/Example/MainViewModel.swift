@@ -31,6 +31,9 @@ final class MainViewModel: ObservableObject {
     /// Called when the user asks to stop guidance. The voice session stays open.
     var onStopNavigation: () -> Void = {}
 
+    /// Runs a camera command from a voice tool on the navigation map. The screen sets it once the map exists.
+    var onCamera: (MapCameraCommand) -> VoiceToolOutcome = { _ in .failure("The map is not ready.") }
+
     /// Called with the shapes a successful geometry, isochrone, or map matching result draws on the map.
     var onOverlay: (ToolOverlay) -> Void = { _ in }
 
@@ -120,7 +123,10 @@ final class MainViewModel: ObservableObject {
         log.reset()
         phase = .connecting
         let client = MapboxMcpClient(serverURL: serverURL, accessToken: accessToken)
-        let session = MapboxVoiceSession(client: client, openAIAPIKey: openAIAPIKey)
+        let camera = NavigationTools.tools { [weak self] command in
+            self?.onCamera(command) ?? .failure("The map is not ready.")
+        }
+        let session = MapboxVoiceSession(client: client, openAIAPIKey: openAIAPIKey, localTools: camera)
         self.session = session
         let stream = session.events
         events = Task {
