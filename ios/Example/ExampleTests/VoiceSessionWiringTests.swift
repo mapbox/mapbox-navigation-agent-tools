@@ -39,6 +39,72 @@ nonisolated final class VoiceSessionWiringTests: XCTestCase, @unchecked Sendable
         XCTAssertEqual(seen, [.connecting, .ended])
     }
 
+    func testLocalToolsJoinARegistryFromALoader() async throws {
+        let client = MapboxMcpClient(serverURL: URL(string: "https://mcp.test/mcp")!, accessToken: "token")
+        let served = VoiceTool(
+            name: "served",
+            description: "",
+            parameters: [:],
+            supportsConcurrentExecution: false
+        ) { _ in VoiceToolOutcome(output: "served") }
+        let shadowed = VoiceTool(
+            name: "nav_sdk_zoom_in",
+            description: "",
+            parameters: [:],
+            supportsConcurrentExecution: false
+        ) { _ in VoiceToolOutcome(output: "served zoom") }
+        let session = MapboxVoiceSession(
+            client: client,
+            openAIAPIKey: "sk-test",
+            localTools: [localTool(name: "nav_sdk_zoom_in", outcome: VoiceToolOutcome(output: "Zoomed in."))],
+            registryLoader: { _ in VoiceToolRegistry(tools: [served, shadowed]) }
+        )
+
+        let registry = try await session.loadRegistry()
+
+        XCTAssertEqual(registry.tools.map(\.name).sorted(), ["nav_sdk_zoom_in", "served"])
+        let zoom = await registry.run(name: "nav_sdk_zoom_in", argumentsJSON: "{}")
+        XCTAssertEqual(zoom.output, "Zoomed in.")
+    }
+
+    func testLocalToolEmitsAToolResult() async throws {
+        let client = MapboxMcpClient(serverURL: URL(string: "https://mcp.test/mcp")!, accessToken: "token")
+        let session = MapboxVoiceSession(
+            client: client,
+            openAIAPIKey: "sk-test",
+            localTools: [
+                localTool(name: "ok_tool", outcome: VoiceToolOutcome(output: "Done.")),
+                localTool(name: "bad_tool", outcome: .failure("No route is showing on the map.")),
+            ],
+            registryLoader: { _ in VoiceToolRegistry(tools: []) }
+        )
+        let registry = try await session.loadRegistry()
+
+        _ = await registry.run(name: "ok_tool", argumentsJSON: "{}")
+        _ = await registry.run(name: "bad_tool", argumentsJSON: "{}")
+
+        var results: [MapboxVoiceEvent] = []
+        for await event in session.events {
+            results.append(event)
+            if results.count == 2 { break }
+        }
+        guard case let .toolResult(okName, _, okText, okIsError, _) = results[0],
+              case let .toolResult(badName, _, badText, badIsError, _) = results[1] else {
+            return XCTFail("Expected two tool results, got \(results)")
+        }
+        XCTAssertEqual([okName, okText, "\(okIsError)"], ["ok_tool", "Done.", "false"])
+        XCTAssertEqual([badName, badText, "\(badIsError)"], ["bad_tool", "No route is showing on the map.", "true"])
+    }
+
+    private func localTool(name: String, outcome: VoiceToolOutcome) -> VoiceTool {
+        VoiceTool(
+            name: name,
+            description: "",
+            parameters: [:],
+            supportsConcurrentExecution: false
+        ) { _ in outcome }
+    }
+
     func testDroppedRoundDoesNotReuseDirectionsArguments() {
         let driving = #"{"routing_profile":"driving"}"#
         let walking = #"{"routing_profile":"walking"}"#

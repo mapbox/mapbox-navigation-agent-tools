@@ -3,6 +3,7 @@ package com.mapbox.toolkit.example.ui.main
 import android.Manifest
 import android.content.Context
 import android.content.pm.PackageManager
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
@@ -25,6 +26,7 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -41,9 +43,10 @@ import com.mapbox.toolkit.example.ui.onboarding.FirstLaunchNoticesDialog
 import com.mapbox.toolkit.example.ui.settings.SettingsScreen
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.LifecycleResumeEffect
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
-import com.mapbox.dash.sdk.DashNavigationFragment
+import com.mapbox.navigation.core.lifecycle.MapboxNavigationApp
 import com.mapbox.toolkit.example.ToolkitApplication
 import com.mapbox.toolkit.example.theme.MapboxAgentToolkitTheme
 import kotlinx.coroutines.flow.Flow
@@ -56,20 +59,31 @@ fun MainScreen(modifier: Modifier = Modifier) {
     val application = context.applicationContext as ToolkitApplication
     val storedMapboxToken by application.mapboxAccessTokenStore.accessToken.collectAsStateWithLifecycle()
     val mapboxAccessToken = resolveMapboxAccessToken(storedMapboxToken)
-    var dashReady by remember { mutableStateOf(application.isDashInitialized()) }
-    var navigationFragment by remember { mutableStateOf<DashNavigationFragment?>(null) }
+    var navigationReady by remember { mutableStateOf(application.isNavigationInitialized()) }
+    val simulateLocation by application.locationSimulationStore.simulate.collectAsStateWithLifecycle()
     val noticesAcknowledged by application.firstLaunchStore.noticesAcknowledged.collectAsStateWithLifecycle()
     var showingSettings by remember { mutableStateOf(false) }
     var permissionsGranted by remember { mutableStateOf(missingPermissions(context).isEmpty()) }
 
     LaunchedEffect(mapboxAccessToken) {
-        dashReady = mapboxAccessToken.isNotBlank() && application.ensureDashInitialized(mapboxAccessToken)
+        navigationReady = mapboxAccessToken.isNotBlank() && application.ensureNavigationInitialized(mapboxAccessToken)
+    }
+
+    // Runs the Navigation SDK while this activity exists, including while Settings is showing. The activity handles
+    // configuration changes itself.
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner) {
+        MapboxNavigationApp.attach(lifecycleOwner)
+        onDispose { MapboxNavigationApp.detach(lifecycleOwner) }
     }
 
     if (showingSettings) {
+        // Back returns to the map rather than closing the activity, which would end navigation.
+        BackHandler { showingSettings = false }
         SettingsScreen(
             apiKeyStore = application.openAiApiKeyStore,
             mapboxAccessTokenStore = application.mapboxAccessTokenStore,
+            locationSimulationStore = application.locationSimulationStore,
             onBack = { showingSettings = false },
         )
         return
@@ -79,7 +93,7 @@ fun MainScreen(modifier: Modifier = Modifier) {
         FirstLaunchNoticesDialog(onAcknowledge = application.firstLaunchStore::acknowledgeNotices)
     }
 
-    if (!dashReady) {
+    if (!navigationReady || simulateLocation == null) {
         MainScreenContent(
             state = MainUiState(),
             permissionsGranted = false,
@@ -103,8 +117,11 @@ fun MainScreen(modifier: Modifier = Modifier) {
             if (!permissionsGranted) viewModel.onPermissionsDenied()
         }
 
-    LaunchedEffect(navigationFragment) {
-        navigationFragment?.let { navigationActions.attach(it) }
+    // The trip session needs location permission, and starts with the stored location mode.
+    LaunchedEffect(simulateLocation, permissionsGranted) {
+        val simulate = simulateLocation ?: return@LaunchedEffect
+        navigationActions.setLocationSimulation(simulate)
+        if (permissionsGranted) navigationActions.startTripSession()
     }
 
     LaunchedEffect(noticesAcknowledged) {
@@ -128,7 +145,13 @@ fun MainScreen(modifier: Modifier = Modifier) {
         onOpenSettings = { showingSettings = true },
         mapboxReady = true,
         modifier = modifier,
-        map = { NavigationMap(it, onFragmentChanged = { navigationFragment = it }) },
+        userMessages = navigationActions.userMessages,
+        map = {
+            Box(it) {
+                NavigationMap(navigationActions, Modifier.fillMaxSize())
+                GuidanceOverlay(navigationActions)
+            }
+        },
     )
 }
 
@@ -154,6 +177,7 @@ internal fun MainScreenContent(
     modifier: Modifier = Modifier,
     mapboxReady: Boolean = true,
     actionCalls: Flow<String> = emptyFlow(),
+    userMessages: Flow<String> = emptyFlow(),
     map: @Composable (Modifier) -> Unit = {},
 ) {
     val snackbarHostState = remember { SnackbarHostState() }
@@ -161,6 +185,9 @@ internal fun MainScreenContent(
         actionCalls.collectLatest { name ->
             snackbarHostState.showSnackbar("Tool: $name", duration = SnackbarDuration.Short)
         }
+    }
+    LaunchedEffect(userMessages) {
+        userMessages.collectLatest { snackbarHostState.showSnackbar(it, duration = SnackbarDuration.Short) }
     }
     LaunchedEffect(state.error) {
         state.error?.let {

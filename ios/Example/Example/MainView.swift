@@ -18,6 +18,8 @@ struct MainView: View {
     @State private var routeGeneration = 0
     /// Measured height of the voice control, so the map logo clears it.
     @State private var voiceControlHeight: CGFloat = 0
+    /// Lets the voice camera tools reach the map controller.
+    @State private var mapCamera = MapCameraControl()
 
     var body: some View {
         NavigationStack {
@@ -27,6 +29,7 @@ struct MainView: View {
                     places: places,
                     overlay: overlay,
                     selectedPlaceID: selected?.id,
+                    camera: mapCamera,
                     voiceControlHeight: voiceControlHeight
                 ) { place in
                     select(place)
@@ -74,6 +77,9 @@ struct MainView: View {
                     routeGeneration += 1
                     guidanceRequest = route
                     show(route)
+                }
+                voice.onCamera = { [mapCamera] command in
+                    mapCamera.handler?.perform(command) ?? .failure("The map is not ready.")
                 }
                 voice.onStopNavigation = {
                     // Unlike the End button, which returns to the destination's route preview, a spoken stop

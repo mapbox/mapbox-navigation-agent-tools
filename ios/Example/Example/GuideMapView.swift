@@ -1,5 +1,6 @@
 import Combine
 import CoreLocation
+import MapboxDirections
 import MapboxMaps
 @_spi(ExperimentalMapboxAPI) import MapboxNavigationCore
 import OSLog
@@ -11,12 +12,16 @@ struct GuideMapView: UIViewControllerRepresentable {
     var places: [Place]
     var overlay: ToolOverlay?
     var selectedPlaceID: String?
+    /// Filled in with the controller so the voice tools can move the camera.
+    var camera: MapCameraControl
     /// Height of the voice control, which sits at the bottom of the safe area.
     var voiceControlHeight: CGFloat
     var onSelect: (Place) -> Void
 
     func makeUIViewController(context: Context) -> GuideMapController {
-        GuideMapController(guide: guide)
+        let controller = GuideMapController(guide: guide)
+        camera.handler = controller
+        return controller
     }
 
     func updateUIViewController(_ controller: GuideMapController, context: Context) {
@@ -39,7 +44,7 @@ func ornamentBottomMargin(chromeBottom: CGFloat, safeAreaBottom: CGFloat, voiceC
 }
 
 @MainActor
-final class GuideMapController: UIViewController, NavigationMapViewDelegate {
+final class GuideMapController: UIViewController, NavigationMapViewDelegate, MapCameraHandling {
     private static let log = Logger(subsystem: "MapboxNavigationAgent", category: "map")
     private let guide: Guide
     private let navigationMapView: NavigationMapView
@@ -231,12 +236,45 @@ final class GuideMapController: UIViewController, NavigationMapViewDelegate {
         frame(places.map(\.coordinate))
     }
 
+    /// Runs a voice camera command. Zoom changes the camera directly and leaves following, as a pinch would.
+    func perform(_ command: MapCameraCommand) -> VoiceToolOutcome {
+        let mapView = navigationMapView.mapView
+        switch command {
+        case .zoomIn, .zoomOut:
+            let step: CGFloat = command == .zoomIn ? 1 : -1
+            let zoom = min(max(mapView.mapboxMap.cameraState.zoom + step, 0), 22)
+            navigationMapView.navigationCamera.stop()
+            guide.cameraState = .idle
+            mapView.camera.ease(to: CameraOptions(zoom: zoom), duration: 0.3)
+            return VoiceToolOutcome(output: command == .zoomIn ? "Zoomed in." : "Zoomed out.")
+        case .recenter:
+            guide.cameraState = .following
+            return VoiceToolOutcome(output: "Camera recentered.")
+        case .routeOverview:
+            let isGuiding = guide.activeRoutes != nil
+            let previewShape = guide.preview.map { $0.mainRoute.route.shape?.coordinates ?? [] }
+            let outcome = NavigationTools.routeOverview(
+                isGuiding: isGuiding,
+                previewShape: previewShape,
+                showGuidanceOverview: { guide.cameraState = .overview },
+                fit: { frame($0) }
+            )
+            let mode = isGuiding ? "guidance" : previewShape == nil ? "no-route" : "preview"
+            let result = outcome.error ?? "ok"
+            Self.log.info("routeOverview mode=\(mode, privacy: .public) points=\(previewShape?.count ?? 0) result=\(result, privacy: .public)")
+            return outcome
+        }
+    }
+
     /// Fits the coordinates in the visible map, unless the camera is following a trip.
     private func frame(_ coordinates: [Coordinate]) {
-        let coordinates = coordinates.map {
-            CLLocationCoordinate2D(latitude: $0.latitude, longitude: $0.longitude)
-        }
-        guard !coordinates.isEmpty else { return }
+        frame(coordinates.map { CLLocationCoordinate2D(latitude: $0.latitude, longitude: $0.longitude) })
+    }
+
+    /// Fits the coordinates in the visible map. Returns false when there is nothing to fit or the camera can't be computed.
+    @discardableResult
+    private func frame(_ coordinates: [CLLocationCoordinate2D]) -> Bool {
+        guard !coordinates.isEmpty else { return false }
         guide.cameraState = .idle
         navigationMapView.navigationCamera.stop()
         do {
@@ -248,8 +286,9 @@ final class GuideMapController: UIViewController, NavigationMapViewDelegate {
                 offset: nil
             )
             navigationMapView.mapView.camera.ease(to: camera, duration: 0.8)
+            return true
         } catch {
-            return
+            return false
         }
     }
 

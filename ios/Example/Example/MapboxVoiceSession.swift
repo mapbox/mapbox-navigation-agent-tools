@@ -29,6 +29,8 @@ nonisolated public final class MapboxVoiceSession: @unchecked Sendable {
     private let client: MapboxMcpClient
     private let openAIAPIKey: String
     private let registryLoader: (@Sendable (MapboxVoiceSession) async throws -> VoiceToolRegistry)?
+    /// Tools the app runs itself, such as the map camera. They are offered alongside the MCP server's tools.
+    private let localTools: [VoiceTool]
     private let continuation: AsyncStream<MapboxVoiceEvent>.Continuation
     private let lock = NSLock()
     private var liveClient: LiveSessionClient?
@@ -42,16 +44,18 @@ nonisolated public final class MapboxVoiceSession: @unchecked Sendable {
     private var closeObserved = false
 
     public convenience init(client: MapboxMcpClient, openAIAPIKey: String) {
-        self.init(client: client, openAIAPIKey: openAIAPIKey, registryLoader: nil)
+        self.init(client: client, openAIAPIKey: openAIAPIKey, localTools: [], registryLoader: nil)
     }
 
     init(
         client: MapboxMcpClient,
         openAIAPIKey: String,
-        registryLoader: (@Sendable (MapboxVoiceSession) async throws -> VoiceToolRegistry)?
+        localTools: [VoiceTool] = [],
+        registryLoader: (@Sendable (MapboxVoiceSession) async throws -> VoiceToolRegistry)? = nil
     ) {
         self.client = client
         self.openAIAPIKey = openAIAPIKey
+        self.localTools = localTools
         self.registryLoader = registryLoader
         var continuation: AsyncStream<MapboxVoiceEvent>.Continuation!
         events = AsyncStream { continuation = $0 }
@@ -127,11 +131,18 @@ nonisolated public final class MapboxVoiceSession: @unchecked Sendable {
         session?.updateContext(context)
     }
 
-    private func loadRegistry() async throws -> VoiceToolRegistry {
+    /// The registry the director runs against: the loader's or the MCP server's tools, plus the app's local tools.
+    func loadRegistry() async throws -> VoiceToolRegistry {
+        let served: VoiceToolRegistry
         if let registryLoader {
-            return try await registryLoader(self)
+            served = try await registryLoader(self)
+        } else {
+            served = try await makeRegistry()
         }
-        return try await makeRegistry()
+        // A local tool with the same name as a served tool wins, so the app's own behavior is what runs.
+        let localNames = Set(localTools.map(\.name))
+        let local = localTools.map { reportingResult(of: $0) }
+        return VoiceToolRegistry(tools: local + served.tools.filter { !localNames.contains($0.name) })
     }
 
     private func makeRegistry() async throws -> VoiceToolRegistry {
@@ -151,6 +162,25 @@ nonisolated public final class MapboxVoiceSession: @unchecked Sendable {
             }
         }
         return VoiceToolRegistry(tools: voiceTools)
+    }
+
+    /// Wraps a local tool so it takes the active call and emits `.toolResult`, as `perform` does for server tools.
+    private func reportingResult(of tool: VoiceTool) -> VoiceTool {
+        var reporting = tool
+        let name = tool.name
+        reporting.run = { [self] argumentsJSON in
+            let call = self.takeActiveCall(name: name, argumentsJSON: argumentsJSON)
+            let outcome = await tool.run(argumentsJSON)
+            self.emit(.toolResult(
+                name: name,
+                callId: call.callId,
+                text: outcome.output,
+                isError: outcome.error != nil,
+                structuredJSON: nil
+            ))
+            return outcome
+        }
+        return reporting
     }
 
     /// The director calls this before it runs the tool. Emitting here is the tool-call event; the run closure emits the result.

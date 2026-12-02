@@ -91,7 +91,6 @@ android {
             excludes += "/META-INF/INDEX.LIST"
             excludes += "/META-INF/DEPENDENCIES"
             excludes += "/META-INF/io.netty.versions.properties"
-            excludes += "dash-sdk.properties"
         }
     }
 
@@ -116,8 +115,7 @@ dependencies {
     implementation(composeBom)
     androidTestImplementation(composeBom)
 
-    // Mapbox Navigation SDK UX Framework
-    implementation(libs.mapbox.navigation.ux)
+    // Mapbox Navigation Agent, on Navigation SDK core
     implementation(libs.mapbox.navigation.agent)
     implementation(libs.mapbox.navigation.agent.ui)
 
